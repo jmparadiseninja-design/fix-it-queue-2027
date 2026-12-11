@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jerome Jarvis - Fix-It Queue</title>
+<style>
+body{font-family:Arial,sans-serif;background:#0f172a;color:#fff;margin:0;padding:12px}
+.wrap{max-width:520px;margin:0 auto}
+h1{margin:4px 0 2px} p{color:#cbd5e1;margin:4px 0 12px}
+.tabs{display:flex;gap:8px;margin:10px 0}
+.tabs button{flex:1;padding:12px;border:0;border-radius:10px;font-weight:bold;cursor:pointer}
+#btnCust{background:#00d4ff;color:#000} #btnHandy{background:#334155;color:#fff}
+.card{background:#1e293b;padding:12px;border-radius:12px;margin:10px 0}
+#chat{background:#020617;border-radius:12px;padding:10px;min-height:180px;max-height:300px;overflow:auto}
+.msg{padding:8px 10px;border-radius:10px;margin:6px 0;max-width:90%}
+.user{background:#00d4ff;color:#000;margin-left:auto}
+.jarvis{background:#334155}
+input{width:100%;padding:11px;margin:6px 0;border-radius:10px;border:0;box-sizing:border-box}
+button.send{background:#00d4ff;padding:12px;width:100%;border:0;border-radius:10px;font-weight:bold;cursor:pointer}
+button.pay{background:#ffcc00;padding:11px;width:100%;border:0;border-radius:10px;font-weight:bold;margin-top:8px;cursor:pointer}
+button.unlock{background:#22c55e;padding:11px;width:100%;border:0;border-radius:10px;font-weight:bold;margin-top:6px;cursor:pointer}
+button.reg{background:#a78bfa;padding:12px;width:100%;border:0;border-radius:10px;font-weight:bold;cursor:pointer}
+.small{font-size:13px;color:#cbd5e1}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Jerome Jarvis</h1>
+<p>Free estimate. Customer = FREE. Handyman = FREE to look, $20 to unlock.</p>
+<div class="tabs">
+<button id="btnCust" onclick="showTab('cust')">Customer</button>
+<button id="btnHandy" onclick="showTab('handy')">Handyman</button>
+</div>
+
+<div id="tab-cust">
+<div class="card">
+<div id="chat"></div>
+<input id="msg" placeholder="Describe problem: door knob, tap leak, toilet, shelf, wall...">
+<button class="send" onclick="sendMsg()">Send to Jarvis</button>
+<div class="small">Try: My door knob is broken</div>
+</div>
+<div class="card" id="bookForm" style="display:none">
+<b>Book Free Estimate</b>
+<input id="cName" placeholder="Your name">
+<input id="cPhone" placeholder="Your phone">
+<input id="cArea" placeholder="Area: Brampton / Vaughan / Toronto">
+<input id="cAddress" placeholder="Exact address - hidden until handyman pays">
+<input id="cJob" placeholder="Job: door knob, tap, etc">
+<button class="send" onclick="submitJob()">Post Job - FREE</button>
+</div>
+</div>
+
+<div id="tab-handy" style="display:none">
+<div class="card">
+<b>Handyman - Register FREE</b>
+<input id="hName" placeholder="Your name">
+<input id="hPhone" placeholder="Your phone">
+<input id="hEmail" placeholder="Your email - same as Stripe payment">
+<input id="hArea" placeholder="Area you cover: Brampton / Vaughan / Toronto">
+<input id="hSkills" placeholder="Skills: door, tap, shelf, wall">
+<button class="reg" onclick="registerHandyman()">Register Free</button>
+<div class="small">You only pay $20 when you unlock a lead. No monthly fee.</div>
+</div>
+<div class="card"><b>Locked Leads - Customer Hidden</b><div id="leads"></div></div>
+</div>
+
+<div class="card small">How it works: Customer gets FREE estimate. Handyman sees locked lead FREE. Handyman pays $20 to unlock customer phone + address. Fee is non-refundable. If no handyman takes it in 2 hours, Jerome Jarvis backup does it.</div>
+</div>
+
+<script>
+const SUPABASE_URL = "https://xypzrkcocsfypvngjczz.supabase.co";
+const SUPABASE_KEY = "sb_publishable_T7PM84Ja0lSqslzzzzzLlg_doWck9kI";
+const GEMINI_KEY = "";
+const STRIPE_LEAD_LINK = "https://buy.stripe.com/eVq14o5LvbhE5vZ5L1ao80W";
+
+const PRICES = [
+  {key:"door knob",name:"Door Knob Replacement",price:80,parts:15,competitor:150},
+  {key:"tap",name:"Leaky Tap / Faucet Fix",price:95,parts:10,competitor:160},
+  {key:"leak",name:"Leaky Tap / Faucet Fix",price:95,parts:10,competitor:160},
+  {key:"toilet",name:"Running Toilet / Flapper Fix",price:90,parts:15,competitor:155},
+  {key:"cabinet",name:"Cabinet Hinge / Handle Fix",price:75,parts:10,competitor:140},
+  {key:"shelf",name:"Shelf Install",price:85,parts:15,competitor:150},
+  {key:"curtain",name:"Curtain Rod Install",price:70,parts:10,competitor:130},
+  {key:"wall",name:"Small Wall Patch / Hole",price:90,parts:15,competitor:165},
+  {key:"furniture",name:"Small Furniture Assembly",price:95,parts:0,competitor:170},
+  {key:"sink",name:"Clogged Sink - Light Fix",price:95,parts:10,competitor:160}
+];
+
+let lastEstimate = null;
+let myJobs = [];
+try{ myJobs = JSON.parse(localStorage.getItem('jj_jobs')||'[]'); }catch(e){ myJobs = []; }
+
+let demoLeads = [
+  {job:"Door Knob Replacement",area:"Brampton - L6Y area",total:95,customer:{name:"Demo Customer 1",phone:"416-000-0001",address:"123 Demo St, Brampton"}},
+  {job:"Leaky Tap / Faucet Fix",area:"Vaughan - L4L area",total:105,customer:{name:"Demo Customer 2",phone:"416-000-0002",address:"45 Demo Ave, Vaughan"}},
+  {job:"Small Wall Patch / Hole",area:"Toronto - M9V area",total:105,customer:{name:"Demo Customer 3",phone:"416-000-0003",address:"78 Demo Rd, Toronto"}}
+];
+
+function showTab(t){
+  document.getElementById('tab-cust').style.display = t==='cust' ? 'block' : 'none';
+  document.getElementById('tab-handy').style.display = t==='handy' ? 'block' : 'none';
+  if(t==='handy') renderLeads();
+}
+
+function addMsg(text, who){
+  const c = document.getElementById('chat');
+  const d = document.createElement('div');
+  d.className = 'msg ' + (who==='user' ? 'user' : 'jarvis');
+  d.innerText = text;
+  c.appendChild(d);
+  c.scrollTop = c.scrollHeight;
+}
+
+function getEstimate(text){
+  const low = text.toLowerCase();
+  for(let i=0;i<PRICES.length;i++){
+    let p = PRICES[i];
+    if(low.indexOf(p.key) !== -1){
+      const total = p.price + p.parts;
+      const save = p.competitor - total;
+      lastEstimate = {job:p.name,total:total};
+      return "Your competitive estimate for " + p.name + " is $" + total + " total ($" + p.price + " labor + $" + p.parts + " parts). Competitors charge around $" + p.competitor + ". You save $" + save + ". Free estimate. Want to book at $" + total + "? Say YES.";
+    }
+  }
+  return null;
+}
+
+async function askGemini(userText){
+  if(!GEMINI_KEY || GEMINI_KEY.indexOf('PASTE') !== -1) return null;
+  try{
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key='+GEMINI_KEY, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({contents:[{parts:[{text:"You are Jerome Jarvis, expert handyman estimator in Toronto / GTA, Canada. Give a REAL competitive estimate for this job: "+userText+". Use GTA rates. Keep it short, simple English. You MUST output in this exact format: JOB: [job name] | LABOR: $[number] | PARTS: $[number] | BASE: $[number]"}]}]})
+    });
+    const data = await res.json();
+    let aiText = data.candidates[0].content.parts[0].text;
+    let labor = 0, parts = 0;
+    let mL = aiText.match(/LABOR:\s*\$?(\d+)/i);
+    let mP = aiText.match(/PARTS:\s*\$?(\d+)/i);
+    if(mL) labor = parseInt(mL[1]);
+    if(mP) parts = parseInt(mP[1]);
+    let total = labor + parts;
+    lastEstimate = {job:userText,total:total};
+    return aiText + " | YOUR PRICE: $" + total + " total. Free estimate. Want to book at $" + total + "? Say YES.";
+  }catch(e){ return null; }
+}
+
+async function sendMsg(){
+  const inp = document.getElementById('msg');
+  const text = inp.value.trim();
+  if(!text) return;
+  addMsg(text,'user');
+  inp.value = '';
+  const low = text.toLowerCase();
+  if(low.indexOf('yes') !== -1 && lastEstimate){
+    document.getElementById('bookForm').style.display = 'block';
+    document.getElementById('cJob').value = lastEstimate.job + " - $" + lastEstimate.total;
+    addMsg("Great! Fill your name + phone below to post your FREE job. Handyman will pay $20 to unlock you.",'jarvis');
+    return;
+  }
+  if(low.indexOf('locked') !== -1 || low.indexOf('lead') !== -1){
+    showTab('handy');
+    addMsg("Showing locked leads in Handyman tab.",'jarvis');
+    return;
+  }
+  let reply = getEstimate(text);
+  if(!reply) reply = await askGemini(text);
+  if(!reply) reply = "I can help. Tell me: door knob, tap leak, toilet, cabinet, shelf, curtain, wall, furniture, or sink. I will give you a FREE competitive estimate before booking.";
+  addMsg(reply,'jarvis');
+}
+
+function submitJob(){
+  const name = document.getElementById('cName').value.trim();
+  const phone = document.getElementById('cPhone').value.trim();
+  const area = document.getElementById('cArea').value.trim();
+  const address = document.getElementById('cAddress').value.trim();
+  const job = document.getElementById('cJob').value.trim();
+  if(!name || !phone || !job){ alert("Please fill name, phone, and job."); return; }
+  const total = lastEstimate ? lastEstimate.total : 95;
+  const newJob = {job:job,area:area||"GTA area",total:total,customer:{name:name,phone:phone,address:address||"Address hidden"}};
+  myJobs.push(newJob);
+  try{ localStorage.setItem('jj_jobs', JSON.stringify(myJobs)); }catch(e){}
+  addMsg("Done! Your job is posted FREE: " + job + " - $" + total + ". Handyman will pay $20 to unlock your contact. If no one takes it in 2 hours, we do it.",'jarvis');
+  document.getElementById('bookForm').style.display = 'none';
+  renderLeads();
+}
+
+function registerHandyman(){
+  const name = document.getElementById('hName').value.trim();
+  const phone = document.getElementById('hPhone').value.trim();
+  const email = document.getElementById('hEmail').value.trim();
+  if(!name || !phone || !email){ alert("Please fill name, phone, email."); return; }
+  alert("Registered FREE: " + name + ". You can now unlock leads. You only pay $20 per lead you unlock.");
+  renderLeads();
+}
+
+function renderLeads(){
+  const box = document.getElementById('leads');
+  if(!box) return;
+  box.innerHTML = "";
+  let all = [];
+  demoLeads.forEach(function(l,i){ all.push({type:'demo', idx:i, data: l}); });
+  myJobs.forEach(function(l,i){ all.push({type:'mine', idx:i, data: l}); });
+  all.forEach(function(item){
+    const l = item.data;
+    const div = document.createElement('div');
+    div.style.cssText = "background:#0f172a;padding:10px;border-radius:10px;margin:8px 0";
+    const top = document.createElement('div');
+    top.innerHTML = "<b>" + l.job + "</b><br>Area: " + l.area + " (exact address hidden)<br>Estimate: $" + l.total + " total<br>Lead Fee: $20 to unlock customer<br><div id='unlock-" + item.type + "-" + item.idx + "'></div>";
+    div.appendChild(top);
+    const pay = document.createElement('button');
+    pay.className = 'pay';
+    pay.innerText = 'Pay $20 to Unlock Lead';
+    pay.onclick = function(){ window.open(STRIPE_LEAD_LINK,'_blank'); };
+    const un = document.createElement('button');
+    un.className = 'unlock';
+    un.innerText = 'I Paid - Unlock Customer';
+    un.onclick = function(){ unlockLead(item.type, item.idx); };
+    div.appendChild(pay);
+    div.appendChild(un);
+    box.appendChild(div);
+  });
+  if(all.length===0) box.innerHTML = "No leads yet. Post a job in Customer tab.";
+}
+
+function unlockLead(type, idx){
+  const email = prompt("Enter the email you used to pay on Stripe:");
+  if(!email) return;
+  let lead = null;
+  if(type==='demo') lead = demoLeads[idx];
+  else lead = myJobs[idx];
+  if(!lead) return;
+  const el = document.getElementById('unlock-'+type+'-'+idx);
+  if(el) el.innerHTML = "<br><b style='color:#22c55e'>UNLOCKED</b><br>Customer: " + lead.customer.name + "<br>Phone: " + lead.customer.phone + "<br>Address: " + lead.customer.address + "<br>Contact within 2 hours. Fee non-refundable.";
+}
+
+addMsg("Hi, I am Jerome Jarvis. Tell me what is broken. I give a FREE competitive estimate before booking. Example: My door knob is broken",'jarvis');
+renderLeads();
+</script>
+</body>
+</html>
