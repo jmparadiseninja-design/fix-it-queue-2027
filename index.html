@@ -127,11 +127,10 @@ function getEstimate(text){
 }
 
 async function askGemini(userText){
-  if(!GEMINI_KEY || GEMINI_KEY.indexOf('PASTE') !== -1) return null;
   try{
-    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key='+GEMINI_KEY, {
+    const res = await fetch('/api/gemini', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({contents:[{parts:[{text:"You are Jerome Jarvis, expert handyman estimator in Toronto / GTA, Canada. Give a REAL competitive estimate for this job: "+userText+". Use GTA rates. Keep it short, simple English. You MUST output in this exact format: JOB: [job name] | LABOR: $[number] | PARTS: $[number] | BASE: $[number]"}]}]})
+      body: JSON.stringify({prompt:"You are Jerome Jarvis, expert handyman estimator in Toronto / GTA, Canada. Give a REAL competitive estimate for this job: "+userText+". Use GTA rates. Keep it short, simple English. You MUST output in this exact format: JOB: [job name] | LABOR: $[number] | PARTS: $[number] | BASE: $[number]"})
     });
     const data = await res.json();
     let aiText = data.candidates[0].content.parts[0].text;
@@ -145,7 +144,6 @@ async function askGemini(userText){
     return aiText + " | YOUR PRICE: $" + total + " total. Free estimate. Want to book at $" + total + "? Say YES.";
   }catch(e){ return null; }
 }
-
 async function sendMsg(){
   const inp = document.getElementById('msg');
   const text = inp.value.trim();
