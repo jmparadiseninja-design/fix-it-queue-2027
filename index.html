@@ -37,6 +37,7 @@ button.reg{background:#a78bfa;padding:12px;width:100%;border:0;border-radius:10p
 <div class="card">
 <div id="chat"></div>
 <input id="msg" placeholder="Describe problem: door knob, tap leak, toilet, shelf, wall...">
+<button onclick="startVoice()" style="width:100%;padding:12px;margin-bottom:8px;background:#222;color:white;border-radius:10px;border:1px solid #555;font-size:16px;">🎤 Tap to Speak - Jarvis Listen</button>
 <button class="send" onclick="sendMsg()">Send to Jarvis</button>
 <div class="small">Try: My door knob is broken</div>
 </div>
@@ -235,6 +236,32 @@ function unlockLead(type, idx){
 
 addMsg("Hi, I am Jerome Jarvis. Tell me what is broken. I give a FREE competitive estimate before booking. Example: My door knob is broken",'jarvis');
 renderLeads();
+ function startVoice(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){ alert('Use Chrome. Type for now.'); return; }
+  const rec = new SR();
+  rec.lang = 'en-US';
+  rec.onresult = function(e){
+    const text = e.results[0][0].transcript;
+    const box = document.getElementById('msg');
+    if(box){ box.value = text; }
+    alert('Jarvis heard: ' + text + ' - Now tap Send to Jarvis');
+  };
+  rec.onerror = function(){ alert('Mic blocked. Tap Allow when Chrome asks.'); };
+  rec.start();
+}
+function speakJarvis(text){
+  if('speechSynthesis' in window){
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'en-US';
+    window.speechSynthesis.speak(u);
+  }
+}
+const oldAddMsg = addMsg;
+addMsg = function(text, who){
+  oldAddMsg(text, who);
+  if(who === 'jarvis'){ speakJarvis(text); }
+}
 </script>
 </body>
 </html>
